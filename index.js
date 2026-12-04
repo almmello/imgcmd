@@ -24,6 +24,7 @@ function loadEnv() {
 }
 
 const DEFAULT_MODEL = "gemini-3.1-flash-image-preview";
+const DEFAULT_OPENAI_MODEL = "gpt-image-2.6-flare";
 const SUPPORTED_LANGUAGES = new Set(["en-US", "pt-BR"]);
 const STRINGS = { "en-US": enUS, "pt-BR": ptBR };
 
@@ -48,12 +49,18 @@ function parseArguments(args) {
 	let createRule = null;
 	let createSkill = null;
 	let forcedLang = null;
+	let useOpenAI = false;
 
 	for (let index = 0; index < args.length; index += 1) {
 		const arg = args[index];
 
 		if (arg === "-h" || arg === "--help") {
 			showHelp = true;
+			continue;
+		}
+
+		if (arg === "--openai") {
+			useOpenAI = true;
 			continue;
 		}
 
@@ -142,7 +149,7 @@ function parseArguments(args) {
 	const prompt = promptParts.join(" ").trim();
 	const modelFromArgs = modelFromFlag || selectedModel || null;
 
-	return { prompt, modelFromArgs, showHelp, outputDir, createRule, createSkill, forcedLang };
+	return { prompt, modelFromArgs, showHelp, outputDir, createRule, createSkill, forcedLang, useOpenAI };
 }
 
 function resolveLocale(value) {
@@ -209,6 +216,29 @@ function formatErrorMessage(error, strings) {
 	return strings.errorGenerating(detail);
 }
 
+async function generateGeminiImage({ apiKey, model, prompt }) {
+	const client = new GoogleGenerativeAI(apiKey);
+	const result = await client.getGenerativeModel({ model }).generateContent({
+		contents: [{ role: "user", parts: [{ text: prompt }] }],
+		generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
+	});
+	return extractImageBase64(result?.response);
+}
+
+async function generateOpenAIImage({ apiKey, model, prompt }) {
+	const response = await fetch("https://api.openai.com/v1/images/generations", {
+		method: "POST",
+		headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+		body: JSON.stringify({ model, prompt, size: "1024x1024", quality: "low", output_format: "png" }),
+		signal: AbortSignal.timeout(180_000),
+	});
+	const result = await response.json().catch(() => null);
+	if (!response.ok) {
+		throw new Error(`OpenAI Images HTTP ${response.status}: ${result?.error?.message || response.statusText}`);
+	}
+	return result?.data?.[0]?.b64_json;
+}
+
 async function main() {
 	loadEnv();
 
@@ -220,19 +250,19 @@ async function main() {
 		createRule,
 		createSkill,
 		forcedLang,
+		useOpenAI,
 	} = parseArguments(
 		process.argv.slice(2),
 	);
 	const language = resolveLocale(forcedLang) || detectSystemLanguage();
 	const strings = STRINGS[language] ?? STRINGS["en-US"];
-	const model =
-		process.env.IMGCMD_FORCE_MODEL ||
-		modelFromArgs ||
-		process.env.IMGCMD_MODEL ||
-		process.env.GEMINI_MODEL ||
-		DEFAULT_MODEL;
+	const forcedModel = useOpenAI ? process.env.IMGCMD_OPENAI_FORCE_MODEL : process.env.IMGCMD_FORCE_MODEL;
+	const configuredModel = useOpenAI
+		? process.env.IMGCMD_OPENAI_MODEL || DEFAULT_OPENAI_MODEL
+		: process.env.IMGCMD_MODEL || process.env.GEMINI_MODEL || DEFAULT_MODEL;
+	const model = forcedModel || modelFromArgs || configuredModel;
 
-	if (process.env.IMGCMD_FORCE_MODEL) {
+	if (forcedModel) {
 		console.log(strings.usingEnforcedModel);
 	}
 
@@ -278,29 +308,20 @@ async function main() {
 		process.exit(1);
 	}
 
-	const apiKey =
-		process.env.IMGCMD_GEMINI_API_KEY?.trim() ||
-		process.env.GEMINI_API_KEY?.trim();
+	const apiKey = useOpenAI
+		? process.env.IMGCMD_OPENAI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim()
+		: process.env.IMGCMD_GEMINI_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim();
 
 	if (!apiKey) {
-		console.error(strings.apiKeyMissing);
+		console.error(useOpenAI ? strings.openaiKeyMissing : strings.apiKeyMissing);
 		process.exit(1);
 	}
 
-	const spinner = ora(strings.spinnerGenerating).start();
-
+	const spinner = ora(useOpenAI ? strings.spinnerOpenAI : strings.spinnerGenerating).start();
 	try {
-		const genAI = new GoogleGenerativeAI(apiKey);
-		const imageModel = genAI.getGenerativeModel({ model });
-
-		const result = await imageModel.generateContent({
-			contents: [{ role: "user", parts: [{ text: prompt }] }],
-			generationConfig: {
-				responseModalities: ["TEXT", "IMAGE"],
-			},
-		});
-
-		const imageBase64 = extractImageBase64(result?.response);
+		const imageBase64 = useOpenAI
+			? await generateOpenAIImage({ apiKey, model, prompt })
+			: await generateGeminiImage({ apiKey, model, prompt });
 
 		if (!imageBase64) {
 			throw new Error(strings.modelNoImage(model));
@@ -316,7 +337,7 @@ async function main() {
 		await writeFile(outputPath, imageBuffer);
 		spinner.succeed(strings.imageSaved(outputPath));
 	} catch (error) {
-		spinner.fail(formatErrorMessage(error, strings));
+		spinner.fail(formatErrorMessage(error, strings).replaceAll(apiKey, "[redacted]"));
 		process.exit(1);
 	}
 }

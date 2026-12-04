@@ -59,6 +59,16 @@ export IMGCMD_FORCE_MODEL="gemini-3.1-flash-image-preview"
 
 When `IMGCMD_FORCE_MODEL` is set, it overrides all CLI model flags and other model settings.
 
+## OpenAI Images API
+
+Set `IMGCMD_OPENAI_API_KEY` or `OPENAI_API_KEY` in your terminal or in an untracked `.env.local`. Use a project key with request permission for Images.
+
+```bash
+imgcmd --openai "A minimal blue rocket icon on a white background" --dir assets
+```
+
+The CLI requests one 1024×1024 PNG at low quality with `gpt-image-2.6-flare`. Set `IMGCMD_OPENAI_MODEL` or pass `--model` to select another compatible model. `IMGCMD_OPENAI_FORCE_MODEL` takes precedence when set. The CLI uses Gemini for existing commands without `--openai`.
+
 ## Agentic Tooling
 
 imgcmd generates Agent Skills and legacy rule files so your AI assistant uses the CLI instead of producing SVG/Base64 code in chat.

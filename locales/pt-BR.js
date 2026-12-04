@@ -24,6 +24,8 @@ export const ptBR = {
 		"As variáveis IMGCMD_GEMINI_API_KEY e GEMINI_API_KEY não foram encontradas. Defina uma delas no ambiente ou em um arquivo .env.",
 	usingEnforcedModel: "Usando modelo imposto por IMGCMD_FORCE_MODEL",
 	spinnerGenerating: "Gerando imagem com Gemini...",
+	spinnerOpenAI: "Gerando imagem com a OpenAI...",
+	openaiKeyMissing: "Defina IMGCMD_OPENAI_API_KEY ou OPENAI_API_KEY para usar --openai.",
 	unknownError: "Erro desconhecido.",
 	errorGenerating: (detail) => `Falha ao gerar imagem: ${detail}`,
 	modelNoImage: (model) =>
@@ -61,6 +63,7 @@ Flags:
 	-m, --model <nome>       Define o nome exato do modelo (prioridade máxima)
 	-d, --dir <pasta>        Salva a imagem na pasta especificada
 	--create-skill <alvo>    Cria arquivo Agent Skill (copilot ou vscode)
+	--openai                 Gera um PNG pela API de imagens da OpenAI
 	-c, --create-rule vscode Cria arquivo de regras VS Code — DESCONTINUADO; cursor não suportado
 	--lang <id>              Força o idioma do terminal (en-US ou pt-BR; aliases en e pt são aceitos)
 	-h, --help               Exibe este menu de ajuda
@@ -121,6 +124,8 @@ license: MIT
 ---
 
 ## Skill: generate-image-file
+
+Para usar a OpenAI, inclua \`--openai\` no comando e configure \`IMGCMD_OPENAI_API_KEY\` em um arquivo de ambiente local que fique fora do Git.
 
 **Use esta skill sempre que o usuário pedir para criar, gerar, desenhar, renderizar, exportar, salvar ou materializar um arquivo de imagem real no projeto.**
 
